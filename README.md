@@ -213,18 +213,22 @@ cd frontend          && npm install && npm run dev  # :5173, proxies /api/* to :
 
 ### On Render
 
-[`render.yaml`](render.yaml) is a Blueprint that provisions the whole system: two managed
-PostgreSQL instances (one per service), the two Spring services as Docker web services, and
-the nginx `web` service. In the Render dashboard: **New → Blueprint → point at this repo**.
+[`render.yaml`](render.yaml) is a Blueprint for the two Spring services (Docker web services) and the nginx `web`
+service. The databases live on [Neon](https://neon.tech)'s free plan, because Render deletes free
+PostgreSQL instances after about 30 days:
+
+1. In Neon, create one project with two databases, `inventory_db` and `order_db`.
+2. In Render, choose **New → Blueprint** and point it at this repo. Enter Neon's direct host (without `-pooler`), user and password when asked.
+
+The tables are created on first start.
 
 The apps are PaaS-portable without code changes:
 
 - both services bind `$PORT` (`server.port: ${PORT:...}`);
-- the datasource URL falls back to being assembled from `*_DB_HOST` / `*_DB_PORT` / `*_DB_NAME` (what a managed provider gives you), so `render.yaml` wires those with `fromDatabase`;
+- the datasource URL falls back to being assembled from `*_DB_HOST` / `*_DB_PORT` / `*_DB_NAME` (what a managed provider gives you), so any managed PostgreSQL works;
 - the gateway's upstreams and the Order Service's inventory URL come from env (`PROXY_SCHEME`, `*_UPSTREAM_HOST`, `INVENTORY_SCHEME`/`INVENTORY_HOST`), wired with `fromService` — no hostnames are hard-coded.
 
-Caveats: free Postgres instances expire after ~30 days and free web services cold-start
-(~50 s); the in-container Maven build may need `starter`-tier build resources. Bump the
+Caveats: free web services cold-start (~50 s); the in-container Maven build may need `starter`-tier build resources. Bump the
 `plan:` fields for anything long-lived.
 
 ---

@@ -1,15 +1,16 @@
 # Render Blueprint - https://render.com/docs/blueprint-spec
 #
-# Deploys the same repo as five Render resources:
-#   - two managed PostgreSQL instances  (one per service - the point of the project)
+# Deploys the same repo as three Render resources, plus two databases on Neon:
+#   - inventory_db and order_db         (one per service - the point of the project). They live in one
+#     free Neon project, because Render deletes free Postgres instances after about 30 days.
 #   - inventory-service, order-service  (Docker web services, bind $PORT)
 #   - web                               (nginx: serves the SPA, proxies /api/* to the two services)
 #
-# Cross-service wiring is resolved by Render: `fromDatabase` injects DB connection parts,
-# `fromService` injects each service's public hostname. No hostnames are hard-coded here.
+# Render asks for the `sync: false` values. Use Neon's direct host, not the "-pooler" one:
+# migrations need a session of their own.
 #
 # Notes:
-#   * Free Postgres instances expire after ~30 days and free web services cold-start (~50s).
+#   * Free web services cold-start (~50s).
 #     Bump `plan:` to `starter` for anything long-lived; the Maven image build may also need
 #     `starter` build resources.
 #   * IMPORTANT: the three *_HOST values below assume Render keeps the plain service
@@ -17,19 +18,6 @@
 #     orderflow-inventory-ab12.onrender.com), update INVENTORY_HOST / INVENTORY_UPSTREAM_HOST /
 #     ORDER_UPSTREAM_HOST to match, then Manual Sync + redeploy `orderflow-web`.
 #   * After the first deploy, open https://<orderflow-web-url>/
-
-databases:
-  - name: orderflow-inventory-db
-    databaseName: inventory_db
-    user: inventory
-    plan: free
-    region: oregon
-
-  - name: orderflow-order-db
-    databaseName: order_db
-    user: orders
-    plan: free
-    region: oregon
 
 services:
   - type: web
@@ -44,15 +32,15 @@ services:
     autoDeploy: true
     envVars:
       - key: INVENTORY_DB_HOST
-        fromDatabase: { name: orderflow-inventory-db, property: host }
+        sync: false # from Neon
       - key: INVENTORY_DB_PORT
-        fromDatabase: { name: orderflow-inventory-db, property: port }
+        value: "5432"
       - key: INVENTORY_DB_NAME
-        fromDatabase: { name: orderflow-inventory-db, property: database }
+        value: inventory_db
       - key: INVENTORY_DB_USER
-        fromDatabase: { name: orderflow-inventory-db, property: user }
+        sync: false # from Neon
       - key: INVENTORY_DB_PASSWORD
-        fromDatabase: { name: orderflow-inventory-db, property: password }
+        sync: false # from Neon
       - key: INVENTORY_DB_SSLMODE
         value: require
 
@@ -68,15 +56,15 @@ services:
     autoDeploy: true
     envVars:
       - key: ORDER_DB_HOST
-        fromDatabase: { name: orderflow-order-db, property: host }
+        sync: false # from Neon
       - key: ORDER_DB_PORT
-        fromDatabase: { name: orderflow-order-db, property: port }
+        value: "5432"
       - key: ORDER_DB_NAME
-        fromDatabase: { name: orderflow-order-db, property: database }
+        value: order_db
       - key: ORDER_DB_USER
-        fromDatabase: { name: orderflow-order-db, property: user }
+        sync: false # from Neon
       - key: ORDER_DB_PASSWORD
-        fromDatabase: { name: orderflow-order-db, property: password }
+        sync: false # from Neon
       - key: ORDER_DB_SSLMODE
         value: require
       - key: INVENTORY_SCHEME
