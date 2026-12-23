@@ -37,6 +37,10 @@ order:
     stale-after: PT10S
     interval: PT15S
     enabled: true
+  dashboard:
+    # How often the daily_order_stats materialised view is refreshed.
+    refresh-interval: PT10M
+    refresh-enabled: true
 
 resilience4j:
   retry:

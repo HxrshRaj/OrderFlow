@@ -115,7 +115,7 @@ public class OrderService {
      */
     public int reconcileStaleOrders(Duration staleAfter) {
         Instant cutoff = clock.instant().minus(staleAfter);
-        List<Order> stale = orderRepository.findByStatusAndCreatedAtBefore(OrderStatus.PLACED, cutoff);
+        List<Order> stale = orderRepository.findStalePlaced(cutoff);
         int resolved = 0;
         for (Order order : stale) {
             try {

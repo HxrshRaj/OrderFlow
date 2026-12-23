@@ -451,6 +451,20 @@ Apache HttpClient 5 · springdoc-openapi · JUnit 5 · Mockito · Testcontainers
 React 18 · Vite · nginx · Docker Compose · Render Blueprint · Selenium WebDriver ·
 WebDriverManager · JIRA Cloud REST API · Micrometer.
 
+## Performance at a million orders
+
+Measured locally with 1,000,128 orders and 100,040 products. The live demo keeps its small data set.
+
+| | Before | After |
+|---|---:|---:|
+| 20 orders, 500,000 rows deep | 452 ms | 0.08 ms |
+| Newest 20 shipped orders | 143 ms | 0.36 ms |
+| 30-day dashboard | 163 ms | 0.55 ms |
+| "Bought together" query | 8,115 ms | 12 ms, plus cached counts |
+| Search for `walnut stylus` | 570 ms | 45 ms |
+
+Load test with 30 k6 users: 185 requests/s, p50 42 ms, p95 571 ms, p99 991 ms, no failures. [How it was measured, what changed and the known limits](docs/PERFORMANCE.md).
+
 ## API tests and load test
 
 - **`api-tests/`** (Rest Assured + TestNG): 18 black-box tests against a running stack, covering creation, duplicate SKUs, validation (RFC 7807 problem bodies), restock and over-deduction, name search incl. typo tolerance, order placement/rejection, cancel and ship effects on stock, state-transition conflicts and listing order. Each test creates its own uniquely named data. Run: `docker compose up -d --build --wait` then `cd api-tests && mvn test` (override URLs with `-Dorderflow.inventoryUrl=... -Dorderflow.orderUrl=...`).

@@ -8,6 +8,8 @@ order:
   reconciler:
     # The reconciler is invoked explicitly from tests, never on a timer.
     enabled: false
+  dashboard:
+    refresh-enabled: false
 
 # Tighter timings so resilience tests finish quickly.
 resilience4j:
@@ -27,3 +29,7 @@ logging:
   level:
     com.orderflow.order: INFO
     com.github.tomakehurst.wiremock: WARN
+
+recommendations:
+  # Tests insert orders and expect to see them in the next recommendation.
+  counts-ttl: PT0S

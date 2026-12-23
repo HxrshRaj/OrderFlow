@@ -1,5 +1,6 @@
 package com.orderflow.order.storage;
 
+import java.io.IOException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -34,7 +35,7 @@ class ReceiptStorageServiceTest {
     }
 
     @Test
-    void uploads_to_the_configured_bucket_with_the_expected_key_and_content_type() {
+    void uploads_to_the_configured_bucket_with_the_expected_key_and_content_type() throws IOException {
         ReceiptStorageService service = new ReceiptStorageService(s3Client, "orderflow-receipts");
         when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                 .thenReturn(PutObjectResponse.builder().build());

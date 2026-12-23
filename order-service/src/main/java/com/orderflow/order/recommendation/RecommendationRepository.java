@@ -1,82 +1,153 @@
 package com.orderflow.order.recommendation;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * SQL for item-to-item "bought together" recommendations. Only CONFIRMED and SHIPPED orders
- * count: rejected, cancelled and not-yet-held orders are not evidence of what people buy.
+ * Item-to-item "bought together" recommendations. Only CONFIRMED and SHIPPED orders count:
+ * rejected, cancelled and not-yet-held orders are not evidence of what people buy.
+ *
+ * <p>Two inputs with very different costs. Which SKUs share orders with the seeds is read live
+ * from the indexes. How many orders contain <em>each</em> SKU needs the whole order history
+ * (seconds at a million orders) but barely changes from one minute to the next, so those counts
+ * are kept in memory for {@code recommendations.counts-ttl} and shared by every request.
  */
 @Repository
 public class RecommendationRepository {
 
-    /** Candidate SKUs that share orders with any seed SKU, scored by summed Jaccard similarity. */
-    private static final String BOUGHT_TOGETHER = """
-            WITH eligible AS (
-                SELECT DISTINCT oi.order_fk, oi.sku
+    /** SKUs that share at least {@code minSupport} orders with a seed, found from the seeds' own orders. */
+    private static final String PAIRS = """
+            WITH seed_orders AS (
+                SELECT DISTINCT oi.sku AS seed, oi.order_fk
                   FROM order_item oi
                   JOIN orders o ON o.id = oi.order_fk
-                 WHERE o.status IN ('CONFIRMED', 'SHIPPED')
+                 WHERE oi.sku IN (:seeds) AND o.status IN ('CONFIRMED', 'SHIPPED')
             ),
-            sku_orders AS (
-                SELECT sku, COUNT(*) AS n FROM eligible GROUP BY sku
+            seed_counts AS (
+                SELECT seed, COUNT(*) AS n FROM seed_orders GROUP BY seed
             ),
             pairs AS (
-                SELECT a.sku AS seed, b.sku AS candidate, COUNT(*) AS co
-                  FROM eligible a
-                  JOIN eligible b ON b.order_fk = a.order_fk AND b.sku <> a.sku
-                 WHERE a.sku IN (:seeds) AND b.sku NOT IN (:seeds)
-                 GROUP BY a.sku, b.sku
-                HAVING COUNT(*) >= :minSupport
+                SELECT s.seed, b.sku AS candidate, COUNT(DISTINCT b.order_fk) AS co
+                  FROM seed_orders s
+                  JOIN order_item b ON b.order_fk = s.order_fk
+                 WHERE b.sku NOT IN (:seeds)
+                 GROUP BY s.seed, b.sku
+                HAVING COUNT(DISTINCT b.order_fk) >= :minSupport
             )
-            SELECT p.candidate AS sku,
-                   SUM(p.co::float8 / (sa.n + sc.n - p.co)) AS score,
-                   SUM(p.co)                                 AS co_occurrences
+            SELECT p.candidate, p.co, c.n AS seed_orders
               FROM pairs p
-              JOIN sku_orders sa ON sa.sku = p.seed
-              JOIN sku_orders sc ON sc.sku = p.candidate
-             GROUP BY p.candidate
-             ORDER BY score DESC, co_occurrences DESC, p.candidate
-             LIMIT :limit
+              JOIN seed_counts c ON c.seed = p.seed
             """;
 
-    private static final String POPULAR = """
+    private static final String ORDERS_PER_SKU = """
             SELECT oi.sku, COUNT(DISTINCT oi.order_fk) AS n
               FROM order_item oi
               JOIN orders o ON o.id = oi.order_fk
              WHERE o.status IN ('CONFIRMED', 'SHIPPED')
-               AND oi.sku NOT IN (:excluded)
              GROUP BY oi.sku
-             ORDER BY n DESC, oi.sku
-             LIMIT :limit
             """;
 
+    private record Pair(String candidate, long together, long seedOrders) {
+    }
+
+    private record SkuCount(String sku, long orders) {
+    }
+
+    /** @param mostOrdered every SKU, most-ordered first */
+    private record Counts(Map<String, Long> bySku, List<SkuCount> mostOrdered, long loadedAtNanos) {
+    }
+
     private final NamedParameterJdbcTemplate jdbc;
+    private final long ttlNanos;
+    private final ReentrantLock reloading = new ReentrantLock();
+    private volatile Counts counts;
 
-    public RecommendationRepository(NamedParameterJdbcTemplate jdbc) {
+    public RecommendationRepository(NamedParameterJdbcTemplate jdbc,
+                                    @Value("${recommendations.counts-ttl:PT10M}") Duration ttl) {
         this.jdbc = jdbc;
+        this.ttlNanos = ttl.toNanos();
     }
 
-    /** {@code seeds} must be non-empty. */
+    /** Ranked by Jaccard similarity summed over the seeds. {@code seeds} must be non-empty. */
     public List<Recommendation> boughtTogether(Collection<String> seeds, int minSupport, int limit) {
-        return jdbc.query(BOUGHT_TOGETHER,
-                new MapSqlParameterSource()
-                        .addValue("seeds", seeds)
-                        .addValue("minSupport", minSupport)
-                        .addValue("limit", limit),
-                (rs, i) -> new Recommendation(rs.getString("sku"), rs.getDouble("score"),
-                        rs.getLong("co_occurrences"), Recommendation.Reason.BOUGHT_TOGETHER));
+        List<Pair> pairs = jdbc.query(PAIRS,
+                new MapSqlParameterSource().addValue("seeds", seeds).addValue("minSupport", minSupport),
+                (rs, i) -> new Pair(rs.getString("candidate"), rs.getLong("co"), rs.getLong("seed_orders")));
+        if (pairs.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Long> ordersPerSku = counts().bySku();
+        Map<String, Recommendation> bySku = new HashMap<>();
+        for (Pair pair : pairs) {
+            // A cached count can lag behind the live pairs, but it can never truly be smaller.
+            long candidateOrders = Math.max(ordersPerSku.getOrDefault(pair.candidate(), 0L), pair.together());
+            double jaccard = (double) pair.together() / (pair.seedOrders() + candidateOrders - pair.together());
+            bySku.merge(pair.candidate(),
+                    new Recommendation(pair.candidate(), jaccard, pair.together(), Recommendation.Reason.BOUGHT_TOGETHER),
+                    (a, b) -> new Recommendation(a.sku(), a.score() + b.score(),
+                            a.coOccurrences() + b.coOccurrences(), a.reason()));
+        }
+        return bySku.values().stream()
+                .sorted(Comparator.comparingDouble(Recommendation::score).reversed()
+                        .thenComparing(Comparator.comparingLong(Recommendation::coOccurrences).reversed())
+                        .thenComparing(Recommendation::sku))
+                .limit(limit)
+                .toList();
     }
 
-    /** {@code excluded} must be non-empty (pass a sentinel when there is nothing to exclude). */
+    /** The most-ordered SKUs overall, leaving out {@code excluded}. */
     public List<Recommendation> popular(Collection<String> excluded, int limit) {
-        return jdbc.query(POPULAR,
-                new MapSqlParameterSource().addValue("excluded", excluded).addValue("limit", limit),
-                (rs, i) -> new Recommendation(rs.getString("sku"), 0.0, rs.getLong("n"),
-                        Recommendation.Reason.POPULAR));
+        return counts().mostOrdered().stream()
+                .filter(count -> !excluded.contains(count.sku()))
+                .limit(limit)
+                .map(count -> new Recommendation(count.sku(), 0.0, count.orders(), Recommendation.Reason.POPULAR))
+                .toList();
+    }
+
+    /** One request reloads expired counts; the others keep using the old ones meanwhile. */
+    private Counts counts() {
+        Counts current = counts;
+        if (isFresh(current)) {
+            return current;
+        }
+        if (current != null && ttlNanos > 0) {
+            if (!reloading.tryLock()) {
+                return current;
+            }
+        } else {
+            reloading.lock();
+        }
+        try {
+            if (!isFresh(counts)) {
+                counts = load();
+            }
+            return counts;
+        } finally {
+            reloading.unlock();
+        }
+    }
+
+    private boolean isFresh(Counts loaded) {
+        return loaded != null && System.nanoTime() - loaded.loadedAtNanos() < ttlNanos;
+    }
+
+    private Counts load() {
+        List<SkuCount> mostOrdered = jdbc.query(ORDERS_PER_SKU,
+                        (rs, i) -> new SkuCount(rs.getString("sku"), rs.getLong("n"))).stream()
+                .sorted(Comparator.comparingLong(SkuCount::orders).reversed().thenComparing(SkuCount::sku))
+                .toList();
+        Map<String, Long> bySku = new HashMap<>(mostOrdered.size() * 2);
+        mostOrdered.forEach(count -> bySku.put(count.sku(), count.orders()));
+        return new Counts(bySku, mostOrdered, System.nanoTime());
     }
 }

@@ -1,7 +1,12 @@
 package com.orderflow.order.web;
 
+import com.orderflow.order.dashboard.OrderDashboardRepository;
 import com.orderflow.order.domain.Order;
+import com.orderflow.order.domain.OrderStatus;
+import com.orderflow.order.service.OrderPageService;
 import com.orderflow.order.service.OrderService;
+import com.orderflow.order.web.dto.DashboardResponse;
+import com.orderflow.order.web.dto.OrderPageResponse;
 import com.orderflow.order.web.dto.OrderResponse;
 import com.orderflow.order.web.dto.PlaceOrderRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,9 +31,14 @@ import java.util.List;
 public class OrderController {
 
     private final OrderService orderService;
+    private final OrderPageService orderPages;
+    private final OrderDashboardRepository dashboard;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(OrderService orderService, OrderPageService orderPages,
+                           OrderDashboardRepository dashboard) {
         this.orderService = orderService;
+        this.orderPages = orderPages;
+        this.dashboard = dashboard;
     }
 
     @PostMapping
@@ -53,6 +63,24 @@ public class OrderController {
     @Operation(summary = "List a customer's orders, newest first")
     public List<OrderResponse> listForCustomer(@RequestParam String customerId) {
         return orderService.listByCustomer(customerId).stream().map(OrderResponse::from).toList();
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "Page through orders, newest first (keyset pagination)",
+            description = "Pass `nextCursor` from one response as `cursor` in the next; it is null on the "
+                    + "last page. The cost does not grow with depth. `limit` is clamped to 1..100.")
+    public OrderPageResponse page(@RequestParam(required = false) String customerId,
+                                  @RequestParam(required = false) OrderStatus status,
+                                  @RequestParam(required = false) String cursor,
+                                  @RequestParam(defaultValue = "20") int limit) {
+        return OrderPageResponse.from(orderPages.page(customerId, status, cursor, limit));
+    }
+
+    @GetMapping("/dashboard")
+    @Operation(summary = "Orders and revenue per UTC day and status",
+            description = "Read from a materialised view, so figures are as of `refreshedAt`. `days` is clamped to 1..730.")
+    public DashboardResponse dashboard(@RequestParam(defaultValue = "30") int days) {
+        return DashboardResponse.from(dashboard.dailyStats(Math.min(Math.max(days, 1), 730)));
     }
 
     @PostMapping("/{orderNumber}/ship")

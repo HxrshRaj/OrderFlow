@@ -21,12 +21,16 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, Lo
      * contains it. Ranked by full-text rank (weighted 2x) plus word similarity, then by name so
      * ordering is deterministic. {@code tsQuery} and {@code q} must come from
      * {@code SearchQuery}, never raw user input.
+     *
+     * <p>{@code <%} is "word similarity at or above the session threshold". Unlike a call to
+     * {@code word_similarity() >= x} it can use the trigram index, so call
+     * {@link #setWordSimilarityThreshold} first in the same transaction.
      */
     @Query(value = """
             SELECT i.*
               FROM inventory_item i
              WHERE (to_tsvector('simple', i.name) @@ to_tsquery('simple', :tsQuery)
-                    OR word_similarity(:q, i.name) >= :minSimilarity
+                    OR :q <% i.name
                     OR lower(i.sku) LIKE '%' || replace(:q, ' ', '-') || '%')
                AND (:inStockOnly = false OR i.available_quantity > 0)
              ORDER BY (ts_rank(to_tsvector('simple', i.name), to_tsquery('simple', :tsQuery)) * 2
@@ -36,10 +40,24 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, Lo
             """, nativeQuery = true)
     List<InventoryItem> search(@Param("q") String q,
                                @Param("tsQuery") String tsQuery,
-                               @Param("minSimilarity") double minSimilarity,
                                @Param("inStockOnly") boolean inStockOnly,
                                @Param("limit") int limit);
 
+    /** Applies to the current transaction only. */
+    @Query(value = "SELECT set_config('pg_trgm.word_similarity_threshold', :threshold, true)", nativeQuery = true)
+    String setWordSimilarityThreshold(@Param("threshold") String threshold);
+
+    @Query(value = "SELECT i.* FROM inventory_item i ORDER BY i.name, i.id LIMIT :limit", nativeQuery = true)
+    List<InventoryItem> firstByName(@Param("limit") int limit);
+
+    @Query(value = "SELECT i.* FROM inventory_item i WHERE i.available_quantity > 0 ORDER BY i.name, i.id LIMIT :limit",
+            nativeQuery = true)
+    List<InventoryItem> firstInStockByName(@Param("limit") int limit);
+
+    /** Keyset page: the {@code limit} items after {@code afterSku} in SKU order. */
+    @Query(value = "SELECT i.* FROM inventory_item i WHERE i.sku > :afterSku ORDER BY i.sku LIMIT :limit",
+            nativeQuery = true)
+    List<InventoryItem> pageAfter(@Param("afterSku") String afterSku, @Param("limit") int limit);
 
     /**
      * Atomically hold {@code qty} units of {@code sku}, but only if that many are available.

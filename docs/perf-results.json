@@ -1,0 +1,255 @@
+{
+  "orders": 1000128,
+  "order_items": 2348725,
+  "products": 100040,
+  "order_db_size": "782 MB",
+  "runs": 5,
+  "results": [
+    {
+      "query": "Customer's newest 20 orders",
+      "before": {
+        "median_ms": 24.07,
+        "min_ms": 21.231,
+        "max_ms": 26.648,
+        "buffers": 10352,
+        "scans": [
+          "Bitmap Heap Scan orders",
+          "Bitmap Index Scan idx_orders_customer"
+        ]
+      },
+      "after": {
+        "median_ms": 0.091,
+        "min_ms": 0.08,
+        "max_ms": 0.183,
+        "buffers": 4,
+        "scans": [
+          "Index Only Scan idx_orders_customer_created"
+        ]
+      }
+    },
+    {
+      "query": "Newest 20 SHIPPED orders",
+      "before": {
+        "median_ms": 143.28,
+        "min_ms": 139.947,
+        "max_ms": 148.512,
+        "buffers": 15481,
+        "scans": [
+          "Seq Scan orders"
+        ]
+      },
+      "after": {
+        "median_ms": 0.363,
+        "min_ms": 0.286,
+        "max_ms": 0.567,
+        "buffers": 6,
+        "scans": [
+          "Index Only Scan idx_orders_status_created"
+        ]
+      }
+    },
+    {
+      "query": "20 orders at depth 500,000",
+      "before": {
+        "median_ms": 451.822,
+        "min_ms": 417.622,
+        "max_ms": 484.517,
+        "buffers": 15481,
+        "scans": [
+          "Seq Scan orders"
+        ]
+      },
+      "after": {
+        "median_ms": 0.082,
+        "min_ms": 0.072,
+        "max_ms": 0.106,
+        "buffers": 5,
+        "scans": [
+          "Index Only Scan idx_orders_created"
+        ]
+      }
+    },
+    {
+      "query": "20 orders at depth 500,000, OFFSET kept but new index",
+      "before": {
+        "median_ms": 433.762,
+        "min_ms": 430.207,
+        "max_ms": 487.829,
+        "buffers": 15481,
+        "scans": [
+          "Seq Scan orders"
+        ]
+      },
+      "after": {
+        "median_ms": 155.665,
+        "min_ms": 119.188,
+        "max_ms": 178.496,
+        "buffers": 2528,
+        "scans": [
+          "Index Only Scan idx_orders_created"
+        ]
+      }
+    },
+    {
+      "query": "Stale PLACED orders (reconciler)",
+      "before": {
+        "median_ms": 1.721,
+        "min_ms": 1.389,
+        "max_ms": 2.085,
+        "buffers": 949,
+        "scans": [
+          "Index Scan idx_orders_status"
+        ]
+      },
+      "after": {
+        "median_ms": 1.053,
+        "min_ms": 0.846,
+        "max_ms": 1.32,
+        "buffers": 999,
+        "scans": [
+          "Index Scan idx_orders_status_created"
+        ]
+      }
+    },
+    {
+      "query": "Bought together with BIG-0000106",
+      "before": {
+        "median_ms": 8114.754,
+        "min_ms": 7716.038,
+        "max_ms": 8367.353,
+        "buffers": 42711,
+        "scans": [
+          "Index Scan idx_order_item_order",
+          "Index Scan orders_pkey",
+          "Subquery Scan"
+        ]
+      },
+      "after": {
+        "median_ms": 11.762,
+        "min_ms": 10.915,
+        "max_ms": 13.559,
+        "buffers": 5148,
+        "scans": [
+          "Index Only Scan idx_order_item_sku_order",
+          "Index Only Scan idx_orders_sold",
+          "Index Scan idx_order_item_order",
+          "Subquery Scan"
+        ]
+      }
+    },
+    {
+      "query": "Orders per SKU (now once per 10 minutes, was in every request)",
+      "before": {
+        "median_ms": 3756.072,
+        "min_ms": 3672.513,
+        "max_ms": 3818.925,
+        "buffers": 35122,
+        "scans": [
+          "Seq Scan order_item",
+          "Seq Scan orders"
+        ]
+      },
+      "after": {
+        "median_ms": 3730.003,
+        "min_ms": 3716.849,
+        "max_ms": 3772.047,
+        "buffers": 22199,
+        "scans": [
+          "Seq Scan order_item",
+          "Index Only Scan idx_orders_sold"
+        ]
+      }
+    },
+    {
+      "query": "Dashboard, last 30 days",
+      "before": {
+        "median_ms": 163.076,
+        "min_ms": 160.951,
+        "max_ms": 175.438,
+        "buffers": 15483,
+        "scans": [
+          "Seq Scan orders"
+        ]
+      },
+      "after": {
+        "median_ms": 0.549,
+        "min_ms": 0.311,
+        "max_ms": 0.637,
+        "buffers": 35,
+        "scans": [
+          "Bitmap Heap Scan daily_order_stats",
+          "Bitmap Index Scan uq_daily_order_stats"
+        ]
+      }
+    },
+    {
+      "query": "Search 'walnut stylus' (specific)",
+      "before": {
+        "median_ms": 570.396,
+        "min_ms": 516.384,
+        "max_ms": 666.932,
+        "buffers": 1546,
+        "scans": [
+          "Seq Scan inventory_item"
+        ]
+      },
+      "after": {
+        "median_ms": 45.482,
+        "min_ms": 38.587,
+        "max_ms": 50.701,
+        "buffers": 458,
+        "scans": [
+          "Bitmap Heap Scan inventory_item",
+          "Bitmap Index Scan idx_inventory_item_name_fts",
+          "Bitmap Index Scan idx_inventory_item_name_trgm",
+          "Bitmap Index Scan idx_inventory_item_sku_trgm"
+        ]
+      }
+    },
+    {
+      "query": "Search 'keybord' (typo, broad)",
+      "before": {
+        "median_ms": 520.386,
+        "min_ms": 469.485,
+        "max_ms": 561.159,
+        "buffers": 1546,
+        "scans": [
+          "Seq Scan inventory_item"
+        ]
+      },
+      "after": {
+        "median_ms": 64.127,
+        "min_ms": 53.806,
+        "max_ms": 68.825,
+        "buffers": 239,
+        "scans": [
+          "Bitmap Heap Scan inventory_item",
+          "Bitmap Index Scan idx_inventory_item_name_fts",
+          "Bitmap Index Scan idx_inventory_item_name_trgm",
+          "Bitmap Index Scan idx_inventory_item_sku_trgm"
+        ]
+      }
+    },
+    {
+      "query": "First 20 products by name",
+      "before": {
+        "median_ms": 270.414,
+        "min_ms": 253.216,
+        "max_ms": 309.553,
+        "buffers": 1390,
+        "scans": [
+          "Seq Scan inventory_item"
+        ]
+      },
+      "after": {
+        "median_ms": 0.199,
+        "min_ms": 0.105,
+        "max_ms": 0.273,
+        "buffers": 21,
+        "scans": [
+          "Index Scan idx_inventory_item_name"
+        ]
+      }
+    }
+  ]
+}

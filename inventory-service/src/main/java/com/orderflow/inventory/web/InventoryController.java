@@ -48,6 +48,14 @@ public class InventoryController {
         return inventoryService.search(q, inStockOnly, limit).stream().map(InventoryItemResponse::from).toList();
     }
 
+    @GetMapping("/page")
+    @Operation(summary = "Page through the catalogue in SKU order (keyset pagination)",
+            description = "Pass the last `sku` of one page as `afterSku` for the next. `limit` is clamped to 1..200.")
+    public List<InventoryItemResponse> page(@RequestParam(required = false) String afterSku,
+                                            @RequestParam(defaultValue = "50") int limit) {
+        return inventoryService.pageAfter(afterSku, limit).stream().map(InventoryItemResponse::from).toList();
+    }
+
     @GetMapping("/{sku}")
     @Operation(summary = "Get one stock item by SKU")
     public InventoryItemResponse get(@PathVariable String sku) {

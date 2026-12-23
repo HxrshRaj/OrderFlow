@@ -171,7 +171,7 @@ class OrderServiceTest {
         Order stuck = Order.place("ORD-3000", UUID.randomUUID(), "cust-1");
         stuck.addItem("SKU-A", 1, BigDecimal.ONE);
         stored.set(stuck);
-        when(orderRepository.findByStatusAndCreatedAtBefore(eq(OrderStatus.PLACED), any()))
+        when(orderRepository.findStalePlaced(any()))
                 .thenReturn(List.of(stuck));
 
         int resolved = service.reconcileStaleOrders(Duration.ZERO);

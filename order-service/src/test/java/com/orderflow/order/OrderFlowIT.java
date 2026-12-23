@@ -1,6 +1,5 @@
 package com.orderflow.order;
 
-import com.orderflow.order.repository.OrderRepository;
 import com.orderflow.order.service.OrderService;
 import com.orderflow.order.support.AbstractPostgresIntegrationTest;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -16,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -74,7 +74,7 @@ class OrderFlowIT extends AbstractPostgresIntegrationTest {
     @Autowired
     OrderService orderService;
     @Autowired
-    OrderRepository orderRepository;
+    JdbcTemplate jdbc;
     @Autowired
     CircuitBreakerRegistry circuitBreakerRegistry;
     @Autowired
@@ -83,7 +83,8 @@ class OrderFlowIT extends AbstractPostgresIntegrationTest {
     @BeforeEach
     void reset() {
         INVENTORY.resetAll();
-        orderRepository.deleteAll();
+        // Only this class's customers: other tests rely on the seeded purchase history.
+        jdbc.update("DELETE FROM orders WHERE customer_id LIKE 'cust-%'");
         resetCircuitBreaker();
     }
 

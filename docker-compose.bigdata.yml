@@ -1,0 +1,12 @@
+# Local-only override for the 1M-order data set. It uses its own project name, so its volumes
+# are separate from the normal demo's:
+#   docker compose -p orderflow-big -f docker-compose.yml -f docker-compose.bigdata.yml up -d --build --wait
+services:
+  order-db:
+    shm_size: 512m
+  inventory-db:
+    shm_size: 256m
+  order-service:
+    environment:
+      # Seeded PLACED orders have no stock hold; don't let the reconciler chase them mid-measurement.
+      ORDER_RECONCILER_ENABLED: "false"

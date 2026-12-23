@@ -31,6 +31,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class InventoryService {
 
     static final int MAX_SEARCH_RESULTS = 50;
+    static final int MAX_PAGE_SIZE = 200;
     /** Below this, trigram word similarity is noise ("xyz" would otherwise match everything). */
     static final double MIN_WORD_SIMILARITY = 0.55;
 
@@ -61,6 +62,12 @@ public class InventoryService {
         return txTemplate.execute(status -> repository.findAll(Sort.by("sku")));
     }
 
+    /** One page of the catalogue in SKU order, starting after {@code afterSku} (null: the start). */
+    public List<InventoryItem> pageAfter(String afterSku, int limit) {
+        int bounded = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
+        return txTemplate.execute(status -> repository.pageAfter(afterSku == null ? "" : afterSku, bounded));
+    }
+
     /**
      * Search the catalogue by name or SKU, tolerating prefixes and small typos. An empty query
      * returns the first {@code limit} items by name. {@code limit} is clamped to 1..50.
@@ -70,12 +77,10 @@ public class InventoryService {
         SearchQuery query = SearchQuery.parse(rawQuery);
         return txTemplate.execute(status -> {
             if (query.isEmpty()) {
-                return repository.findAll(Sort.by("name")).stream()
-                        .filter(item -> !inStockOnly || item.getAvailableQuantity() > 0)
-                        .limit(bounded)
-                        .toList();
+                return inStockOnly ? repository.firstInStockByName(bounded) : repository.firstByName(bounded);
             }
-            return repository.search(query.text(), query.tsQuery(), MIN_WORD_SIMILARITY, inStockOnly, bounded);
+            repository.setWordSimilarityThreshold(String.valueOf(MIN_WORD_SIMILARITY));
+            return repository.search(query.text(), query.tsQuery(), inStockOnly, bounded);
         });
     }
 

@@ -71,4 +71,23 @@ class InventorySearchIT extends AbstractPostgresIntegrationTest {
         assertThat(service.search("", false, 1000).size()).isLessThanOrEqualTo(50);
         assertThat(service.search("mouse", false, 0)).hasSize(1);
     }
+
+    @Test
+    void empty_query_in_stock_only_skips_sold_out_items() {
+        assertThat(service.search("", true, 50)).allSatisfy(i -> assertThat(i.getAvailableQuantity()).isPositive());
+    }
+
+    @Test
+    void paging_by_sku_visits_every_item_once() {
+        List<String> seen = new java.util.ArrayList<>();
+        String after = null;
+        while (true) {
+            List<InventoryItem> page = service.pageAfter(after, 7);
+            if (page.isEmpty()) break;
+            page.forEach(i -> seen.add(i.getSku()));
+            after = page.get(page.size() - 1).getSku();
+        }
+        assertThat(seen).doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(service.listAll().stream().map(InventoryItem::getSku).toList());
+    }
 }

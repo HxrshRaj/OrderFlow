@@ -27,6 +27,9 @@ List every stock item.
 ]
 ```
 
+### `GET /api/v1/inventory/page?afterSku={sku}&limit=50`
+One page of the catalogue, ordered by name. Pass the last SKU you received as `afterSku` for the next page.
+
 ### `GET /api/v1/inventory/{sku}`
 One item, or `404` with an RFC 7807 body.
 
@@ -113,6 +116,12 @@ One order, or `404`.
 
 ### `GET /api/v1/orders?customerId={id}`
 A customer's orders, newest first.
+
+### `GET /api/v1/orders/page?customerId=&status=&cursor=&limit=20`
+Orders, newest first, one page at a time. Every parameter is optional. Pass `nextCursor` from the last response as `cursor`; it is `null` on the final page. `400` if the cursor isn't one the service issued.
+
+### `GET /api/v1/orders/dashboard?days=30`
+Orders and value per day and status, from a materialised view. `refreshedAt` says when the figures were computed.
 
 ### `POST /api/v1/orders/{orderNumber}/ship`
 `CONFIRMED → SHIPPED`. Commits the reservation in the Inventory Service.
